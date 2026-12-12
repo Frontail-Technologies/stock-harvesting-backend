@@ -354,6 +354,11 @@ export class GlobalDatafeedsWebSocketClient {
       socket.on("close", () => {
         this.emitDebug({ stage: "socket.close" });
         cleanup();
+        // A socket that closes before authenticating (e.g. ECONNREFUSED while
+        // GDF is down) must settle the connect promise. Left pending, every
+        // caller awaiting connect() - and every request serialized behind it -
+        // hung forever. No-op once auth already resolved or rejected it.
+        reject(new Error("Global Datafeeds socket closed before authentication"));
         this.socket = null;
         this.authenticated = false;
         this.rejectPending(new Error("Global Datafeeds socket closed"));

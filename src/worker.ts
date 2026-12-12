@@ -52,7 +52,7 @@ import {
   safeInc,
 } from "./shared/metrics/metrics";
 import { startWorkerMetricsServer } from "./shared/metrics/worker-metrics-server";
-import { getJobRuntimeLimitMs } from "./modules/jobs/job-runtime-limits";
+import { getJobRuntimeLimitMs, runWithRuntimeLimit } from "./modules/jobs/job-runtime-limits";
 import { getGlobalDatafeedsCooldown } from "./modules/jobs/provider-cooldown.service";
 
 const connection = getRedisConnectionOptions();
@@ -268,7 +268,7 @@ const worker = new Worker(
   QUEUE_NAMES.marketData,
   async (job) => {
     const runtimeLimitMs = getJobRuntimeLimitMs(job.name);
-    const watchdog = setTimeout(() => {
+    return runWithRuntimeLimit(runtimeLimitMs, () => processMarketDataJob(job), () => {
       logger.fatal(
         { ...jobLogContext(job), runtimeLimitMs },
         "Market-data job exceeded its runtime limit; terminating the worker so BullMQ can recover the stalled job",
@@ -277,10 +277,18 @@ const worker = new Worker(
       // only reliable cancellation boundary; PM2 restarts the worker and
       // BullMQ recovers the expired lock instead of losing both slots.
       process.exit(1);
-    }, runtimeLimitMs);
-    watchdog.unref();
+    });
+  },
+  {
+    connection,
+    concurrency: env.WORKER_CONCURRENCY,
+    lockDuration: 30_000,
+    stalledInterval: 30_000,
+    maxStalledCount: 1,
+  },
+);
 
-    try {
+async function processMarketDataJob(job: Job) {
     if (PROVIDER_BACKED_JOB_NAMES.has(job.name)) {
       const cooldown = await getGlobalDatafeedsCooldown();
       if (cooldown.active) {
@@ -430,18 +438,7 @@ const worker = new Worker(
     }
 
     throw new Error(`Unsupported job: ${job.name}`);
-    } finally {
-      clearTimeout(watchdog);
-    }
-  },
-  {
-    connection,
-    concurrency: env.WORKER_CONCURRENCY,
-    lockDuration: 30_000,
-    stalledInterval: 30_000,
-    maxStalledCount: 1,
-  },
-);
+}
 
 const workerStartedAt = new Date().toISOString();
 
