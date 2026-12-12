@@ -104,10 +104,18 @@ async function main() {
     throw new Error("GLOBAL_DATAFEEDS_ENABLED / GLOBAL_DATAFEEDS_API_KEY are not set");
   }
 
-  const broker = startGdfSessionBroker("proxy");
-  if (!broker) throw new Error("Refusing to open a second GDF session: Redis/broker is not configured");
-  await broker.ready;
-  if (!broker.isStarted()) throw new Error("Cannot reach the worker's GDF session through Redis");
+  // Through the worker, every request queues behind the worker's own sync
+  // traffic on its one serialized socket and can time out waiting. --direct
+  // opens this process's own session instead: stop the worker first, since
+  // GDF allows only one session per key.
+  const direct = Boolean(args.direct);
+  const broker = direct ? null : startGdfSessionBroker("proxy");
+  if (!direct) {
+    if (!broker) throw new Error("Refusing to open a second GDF session: Redis/broker is not configured");
+    await broker.ready;
+    if (!broker.isStarted()) throw new Error("Cannot reach the worker's GDF session through Redis");
+  }
+  line(direct ? "Mode: DIRECT GDF session (the worker must be stopped)" : "Mode: through the worker's GDF session");
 
   try {
     let dates = getRecentExpectedTradingDays(exchange, new Date(), 60)
