@@ -48,6 +48,20 @@ describe("market data routes: public stock pages", () => {
     expect(indexOf("/public/stocks/indexable")).toBeGreaterThan(-1);
     expect(indexOf("/public/stocks/indexable")).toBeLessThan(authIndex);
   });
+
+  it("lets signed-out visitors read chart candles and history range, but keeps provider-backed routes behind auth", () => {
+    const stack = marketDataRouter.stack as Array<{ name?: string; route?: { path?: string } }>;
+    const authIndex = stack.findIndex((layer) => !layer.route && layer.name === "requireAuth");
+    const indexOf = (path: string) => stack.findIndex((layer) => layer.route?.path === path);
+
+    for (const path of ["/charts/:symbol/candles", "/history-range"]) {
+      expect(indexOf(path)).toBeGreaterThan(-1);
+      expect(indexOf(path)).toBeLessThan(authIndex);
+    }
+    for (const path of ["/candles/ensure-fresh", "/charts/:symbol/current-day-candle"]) {
+      expect(indexOf(path)).toBeGreaterThan(authIndex);
+    }
+  });
 });
 
 describe("market-data.service.ts: removed manual currency conversion exports", () => {

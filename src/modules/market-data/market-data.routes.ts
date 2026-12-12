@@ -115,6 +115,55 @@ marketDataRouter.get(
   })
 );
 
+// Public: signed-out visitors can view /charts. Both routes below are
+// database-only reads (getChartHistoryRange/getChartCandles), so anonymous
+// traffic never reaches the provider. The provider-backed chart routes
+// (/candles/ensure-fresh, /charts/:symbol/current-day-candle) and the
+// Weekly Strong scanner routes stay behind requireAuth.
+marketDataRouter.get(
+  "/history-range",
+  validate({ query: historyRangeQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const query = req.query as unknown as {
+      symbol: string;
+      timeframe: CandleTimeframe;
+      exchange: string;
+    };
+
+    sendData(res, await getChartHistoryRange(query));
+  })
+);
+
+marketDataRouter.get(
+  "/charts/:symbol/candles",
+  validate({ params: candleParamsSchema, query: candleQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const params = req.params as { symbol: string };
+    const query = req.query as unknown as {
+      timeframe: CandleTimeframe;
+      from?: string;
+      to?: string;
+      before?: string;
+      limit?: number;
+      exchange: string;
+    };
+    const result = await getChartCandles({
+      symbol: params.symbol,
+      timeframe: query.timeframe,
+      from: query.from,
+      to: query.to,
+      before: query.before,
+      limit: query.limit,
+      exchange: query.exchange,
+      // Chart display may show the current forming weekly bar. The default
+      // service behavior remains completed-only for analytical callers.
+      includeIncompleteWeekly: true,
+    });
+
+    sendData(res, result);
+  })
+);
+
 marketDataRouter.use(requireAuth);
 
 // Watchlist/Charts stock-selection picker only - see
@@ -153,20 +202,6 @@ marketDataRouter.get("/stocks", validate({ query: stockListQuerySchema }), async
   sendData(res, await listStocks(query));
 }));
 
-marketDataRouter.get(
-  "/history-range",
-  validate({ query: historyRangeQuerySchema }),
-  asyncHandler(async (req, res) => {
-    const query = req.query as unknown as {
-      symbol: string;
-      timeframe: CandleTimeframe;
-      exchange: string;
-    };
-
-    sendData(res, await getChartHistoryRange(query));
-  })
-);
-
 marketDataRouter.post(
   "/candles/ensure-fresh",
   validate({ body: ensureFreshCandlesBodySchema }),
@@ -204,32 +239,3 @@ marketDataRouter.get(
   })
 );
 
-marketDataRouter.get(
-  "/charts/:symbol/candles",
-  validate({ params: candleParamsSchema, query: candleQuerySchema }),
-  asyncHandler(async (req, res) => {
-    const params = req.params as { symbol: string };
-    const query = req.query as unknown as {
-      timeframe: CandleTimeframe;
-      from?: string;
-      to?: string;
-      before?: string;
-      limit?: number;
-      exchange: string;
-    };
-    const result = await getChartCandles({
-      symbol: params.symbol,
-      timeframe: query.timeframe,
-      from: query.from,
-      to: query.to,
-      before: query.before,
-      limit: query.limit,
-      exchange: query.exchange,
-      // Chart display may show the current forming weekly bar. The default
-      // service behavior remains completed-only for analytical callers.
-      includeIncompleteWeekly: true,
-    });
-
-    sendData(res, result);
-  })
-);
