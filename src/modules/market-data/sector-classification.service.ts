@@ -25,7 +25,8 @@ const COLLECTION_MEMBER_UPSERT_CHUNK_SIZE = 500;
 // so every classified company this sync sees is a real BSE listing — this
 // collection lets the dashboard group/rank them without anyone preparing a
 // CSV, the way NSE collections (NIFTY 50, ...) require today.
-const AUTO_COLLECTION_CODE = "BSE-CLASSIFIED";
+export const AUTO_CLASSIFIED_COLLECTION_CODE = "BSE-CLASSIFIED";
+const AUTO_COLLECTION_CODE = AUTO_CLASSIFIED_COLLECTION_CODE;
 const AUTO_COLLECTION_NAME = "BSE — Classified Universe";
 const AUTO_COLLECTION_EXCHANGE = "BSE";
 

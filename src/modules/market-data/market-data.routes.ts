@@ -14,7 +14,9 @@ import {
   stockListQuerySchema,
   type MoveFilter,
 } from "./market-data.schemas";
+import { notFound } from "../../shared/errors";
 import { fetchCurrentDayDelayedCandle } from "./market-data.candle-sync";
+import { getPublicStockSummary, listIndexablePublicStocks } from "./market-data.public-stock";
 import { getProviderCapabilityState } from "../market-stream/market-stream.capabilities";
 import {
   ensureFreshDailyCandles,
@@ -88,6 +90,28 @@ marketDataRouter.get(
     });
 
     sendData(res, result);
+  })
+);
+
+// Public: the signed-out /stocks/:exchange/:symbol page. A database-only
+// summary (no provider call) - see market-data.public-stock.ts for why.
+marketDataRouter.get(
+  "/public/stocks/:symbol/summary",
+  validate({ params: candleParamsSchema, query: publicCandleQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const params = req.params as { symbol: string };
+    const query = req.query as unknown as { exchange: string };
+    const summary = await getPublicStockSummary({ symbol: params.symbol, exchange: query.exchange });
+    if (!summary) throw notFound("Stock not found");
+    sendData(res, summary);
+  })
+);
+
+// Public: the stock pages listed in the frontend sitemap.
+marketDataRouter.get(
+  "/public/stocks/indexable",
+  asyncHandler(async (_req, res) => {
+    sendData(res, { stocks: await listIndexablePublicStocks() });
   })
 );
 

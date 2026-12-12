@@ -36,6 +36,20 @@ describe("market data routes: removed manual currency conversion", () => {
   });
 });
 
+describe("market data routes: public stock pages", () => {
+  it("registers the summary and sitemap routes ahead of requireAuth so signed-out visitors reach them", () => {
+    const stack = marketDataRouter.stack as Array<{ name?: string; route?: { path?: string } }>;
+    const authIndex = stack.findIndex((layer) => !layer.route && layer.name === "requireAuth");
+    const indexOf = (path: string) => stack.findIndex((layer) => layer.route?.path === path);
+
+    expect(authIndex).toBeGreaterThan(-1);
+    expect(indexOf("/public/stocks/:symbol/summary")).toBeGreaterThan(-1);
+    expect(indexOf("/public/stocks/:symbol/summary")).toBeLessThan(authIndex);
+    expect(indexOf("/public/stocks/indexable")).toBeGreaterThan(-1);
+    expect(indexOf("/public/stocks/indexable")).toBeLessThan(authIndex);
+  });
+});
+
 describe("market-data.service.ts: removed manual currency conversion exports", () => {
   it("no longer exports convertAmount, getUsdRate, or listExchangeRates", () => {
     expect("convertAmount" in marketDataService).toBe(false);
