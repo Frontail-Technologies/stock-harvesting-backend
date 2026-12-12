@@ -638,7 +638,7 @@ const INDEX_EXCHANGE_BY_EQUITY_EXCHANGE: Record<string, string> = {
 };
 
 // Clears every persisted Dashboard snapshot whose candle pool could have changed - deletes only, the next read recomputes and re-persists on its own.
-async function invalidateDashboardSnapshotsForExchange(exchange: string) {
+export async function invalidateDashboardSnapshotsForExchange(exchange: string) {
   const collectionRows = await db
     .select({ id: marketCollections.id })
     .from(marketCollections)
