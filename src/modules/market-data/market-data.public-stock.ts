@@ -91,7 +91,9 @@ async function readPeers(input: {
       ne(instruments.id, input.instrumentId),
       isNotNull(instruments.latestClose),
     ))
-    .orderBy(sql`${instruments.latestVolume} desc nulls last`, asc(instruments.symbol))
+    // Traded value, not share volume: by volume alone, penny stocks with
+    // huge share counts outrank the large, well-known names in the group.
+    .orderBy(sql`(${instruments.latestClose} * ${instruments.latestVolume}) desc nulls last`, asc(instruments.symbol))
     .limit(PEER_LIMIT);
 
   return rows.map((row) => ({
