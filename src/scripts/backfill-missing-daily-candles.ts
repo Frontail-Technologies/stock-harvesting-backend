@@ -161,6 +161,18 @@ async function main() {
       ({ missing } = await loadMissing(exchange, dates));
     }
 
+    // ~1,600 BSE instruments have no candle on any normal session (suspended or
+    // untraded). Asking GDF for each of them on every missing date is the
+    // bulk of the cost and returns nothing, so by default only symbols that
+    // traded at least once in the window are fetched.
+    if (!args["include-inactive"]) {
+      const tradedIds = new Set(present.map((row) => row.instrumentId));
+      const tradedSymbols = new Set(universe.filter((row) => tradedIds.has(row.id)).map((row) => row.symbol));
+      const skipped = [...missing.keys()].filter((symbol) => !tradedSymbols.has(symbol));
+      for (const symbol of skipped) missing.delete(symbol);
+      line(`skipping ${skipped.length} symbols with no candle anywhere in the window (pass --include-inactive to fetch them)`);
+    }
+
     const totalCalls = [...missing.values()].reduce((sum, list) => sum + list.length, 0);
     line(`${missing.size} symbols missing ${totalCalls} daily candles${dryRun ? " (dry run, nothing fetched)" : ""}`);
     if (dryRun || missing.size === 0) return;
