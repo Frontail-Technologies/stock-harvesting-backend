@@ -859,3 +859,16 @@ Each entry stays until explicitly superseded by a new dated entry.
   cap calls itself with `GLOBAL_DATAFEEDS_MAX_CALLS_PER_HOUR`. The daily candle sync stops
   starting new symbols on that error, keeps the candles already saved and fails the run with
   "retry in N minute(s)" instead of marking every remaining symbol failed.
+
+- 2026-12-30 — Refresh token rotation (`auth/session.service.ts`). Two problems: (1) a page
+  reloaded while its refresh was in flight never stored the new cookie, so the next refresh
+  sent the old token and the user was signed out; two tabs refreshing together hit the same
+  401. (2) Reuse detection revoked the token family and then threw inside the same
+  transaction, so the revoke was rolled back and a stolen token never ended the login. Now a
+  token that was replaced within the last 30 s (`REFRESH_TOKEN_REUSE_GRACE_MS`) still gets a
+  new session, but only while its family has an active token, so a signed-out or
+  password-reset login cannot come back. The window is fixed from the first rotation and is
+  not extended by retries. Any later reuse revokes the whole family, and the 401 is thrown
+  after that commits. Logout revokes the family too, because a grace refresh can leave a
+  second active token in it. A family is one login, so other devices are not affected. Applies
+  to both portals. Trade-off: a stolen token replayed inside those 30 s is not detected.

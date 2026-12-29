@@ -3,6 +3,8 @@ export const OTP_EXPIRY_MS = 10 * 60 * 1000;
 export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 export const OTP_MAX_ATTEMPTS = 5;
 
+export const REFRESH_TOKEN_REUSE_GRACE_MS = 30 * 1000;
+
 export const PASSWORD_RESET_TOKEN_EXPIRY_MS = 30 * 60 * 1000;
 export const GENERIC_PASSWORD_RESET_REQUEST_MESSAGE =
   "If an account exists for this email, a password reset link has been sent.";

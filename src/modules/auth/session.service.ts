@@ -1,13 +1,14 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
-import { db } from "../../db/client";
+import { db, type DbTransaction } from "../../db/client";
 import { refreshTokens, users } from "../../db/schema";
 import { USER_ROLE, type AuthPortal, type UserRole } from "../../shared/constants";
 import { env } from "../../shared/env";
 import { unauthorized } from "../../shared/errors";
 import { getRefreshTokenTtlMs } from "../security/cookies";
 import { createRefreshToken, hashRefreshToken, signAccessToken } from "../security/tokens";
+import { REFRESH_TOKEN_REUSE_GRACE_MS } from "./auth.constants";
 import { toAuthUser } from "./auth.helpers";
 import type { AuthUser } from "./auth.types";
 
@@ -64,10 +65,37 @@ export async function createSession(user: AuthUser, portal: AuthPortal) {
   };
 }
 
+type RefreshTokenRow = typeof refreshTokens.$inferSelect;
+
+async function isWithinReuseGrace(tx: DbTransaction, token: RefreshTokenRow) {
+  if (!token.revokedAt || !token.replacedByTokenId) return false;
+  if (Date.now() - token.revokedAt.getTime() > REFRESH_TOKEN_REUSE_GRACE_MS) return false;
+
+  const [activeToken] = await tx
+    .select({ id: refreshTokens.id })
+    .from(refreshTokens)
+    .where(
+      and(
+        eq(refreshTokens.familyId, token.familyId),
+        isNull(refreshTokens.revokedAt),
+        gt(refreshTokens.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return Boolean(activeToken);
+}
+
+async function revokeFamily(tx: DbTransaction, familyId: string) {
+  await tx
+    .update(refreshTokens)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(refreshTokens.familyId, familyId), isNull(refreshTokens.revokedAt)));
+}
+
 export async function rotateRefreshToken(rawRefreshToken: string, expectedPortal: AuthPortal) {
   const tokenHash = hashRefreshToken(rawRefreshToken);
 
-  return db.transaction(async (tx) => {
+  const session = await db.transaction(async (tx) => {
     const [existingToken] = await tx
       .select()
       .from(refreshTokens)
@@ -79,17 +107,9 @@ export async function rotateRefreshToken(rawRefreshToken: string, expectedPortal
       throw unauthorized("Invalid refresh token");
     }
 
-    if (existingToken.revokedAt) {
-      await tx
-        .update(refreshTokens)
-        .set({ revokedAt: new Date() })
-        .where(
-          and(
-            eq(refreshTokens.familyId, existingToken.familyId),
-            isNull(refreshTokens.revokedAt),
-          ),
-        );
-      throw unauthorized("Refresh token reuse detected");
+    if (existingToken.revokedAt && !(await isWithinReuseGrace(tx, existingToken))) {
+      await revokeFamily(tx, existingToken.familyId);
+      return null;
     }
 
     if (existingToken.expiresAt.getTime() < Date.now()) {
@@ -117,13 +137,15 @@ export async function rotateRefreshToken(rawRefreshToken: string, expectedPortal
       })
       .returning();
 
-    await tx
-      .update(refreshTokens)
-      .set({
-        revokedAt: new Date(),
-        replacedByTokenId: nextToken.id,
-      })
-      .where(eq(refreshTokens.id, existingToken.id));
+    if (!existingToken.revokedAt) {
+      await tx
+        .update(refreshTokens)
+        .set({
+          revokedAt: new Date(),
+          replacedByTokenId: nextToken.id,
+        })
+        .where(eq(refreshTokens.id, existingToken.id));
+    }
 
     const authUser = toAuthUser(user);
     return {
@@ -135,18 +157,30 @@ export async function rotateRefreshToken(rawRefreshToken: string, expectedPortal
       refreshToken: nextRawToken,
     };
   });
+
+  if (!session) {
+    throw unauthorized("Refresh token reuse detected");
+  }
+  return session;
 }
 
 export async function revokeRefreshToken(rawRefreshToken: string, portal: AuthPortal) {
-  await db
-    .update(refreshTokens)
-    .set({ revokedAt: new Date() })
-    .where(
-      and(
-        eq(refreshTokens.tokenHash, hashRefreshToken(rawRefreshToken)),
-        eq(refreshTokens.portal, portal),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const [token] = await tx
+      .select({ familyId: refreshTokens.familyId })
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.tokenHash, hashRefreshToken(rawRefreshToken)),
+          eq(refreshTokens.portal, portal),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    if (!token) return;
+
+    await revokeFamily(tx, token.familyId);
+  });
 }
 
 export async function getCurrentUser(userId: string) {
